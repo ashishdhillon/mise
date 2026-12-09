@@ -1570,12 +1570,16 @@ impl Lock {
         Ok(())
     }
 
+    fn suppress_text_output(&self) -> bool {
+        self.json || Settings::get().quiet
+    }
+
     fn announce_target(
         &self,
         target: &PreparedTarget,
         target_platforms: &[Platform],
     ) -> Result<()> {
-        if self.json {
+        if self.suppress_text_output() {
             return Ok(());
         }
         miseprintln!(
@@ -2013,7 +2017,7 @@ impl Lock {
 
         // Print summaries for normal writes now. Upgrade summaries are
         // deferred with their writes until every target succeeds.
-        if !self.json && !atomic {
+        if !self.suppress_text_output() && !atomic {
             miseprintln!(
                 "{} Updated {} platform entries ({} skipped)",
                 style("✓").green(),
@@ -2030,7 +2034,7 @@ impl Lock {
     }
 
     fn report_no_lock_targets(&self, run: &LockRun<'_>, outcome: &LockOutcome) -> Result<()> {
-        if !outcome.has_lock_targets && !self.json {
+        if !outcome.has_lock_targets && !self.suppress_text_output() {
             // --local asks for mise.local.lock specifically, and there is no global
             // equivalent, so don't redirect that run to global scope.
             if !self.global && !self.local && self.global_config_declares_tools(run.toolset) {
@@ -2109,7 +2113,7 @@ impl Lock {
         if !run.config_bumps.is_empty() {
             let bumps = &run.config_bumps;
             if self.dry_run {
-                if !self.json {
+                if !self.suppress_text_output() {
                     for bump in bumps {
                         miseprintln!(
                             "Would update {} from {} to {} in {}",
@@ -2271,7 +2275,7 @@ impl Lock {
     }
 
     fn report_published_write(&self, generate: bool, staged: &StagedUpgradeWrite) -> Result<()> {
-        if generate && !self.json {
+        if generate && !self.suppress_text_output() {
             miseprintln!(
                 "{} Lockfile ready at {}",
                 style("✓").green(),
@@ -2283,7 +2287,7 @@ impl Lock {
         }
         self.show_stale_prune_message(&staged.path, &staged.stale_tools, false)?;
         self.show_stale_version_prune_message(&staged.path, &staged.stale_versions, false)?;
-        if !self.json
+        if !self.suppress_text_output()
             && let Some((successful, skipped)) = staged.summary
         {
             miseprintln!(
@@ -2477,7 +2481,7 @@ impl Lock {
         lockfile: &Lockfile,
         dry_run: bool,
     ) -> Result<()> {
-        if !path.exists() || !lockfile.needs_upgrade() || self.json {
+        if !path.exists() || !lockfile.needs_upgrade() || self.suppress_text_output() {
             return Ok(());
         }
         if self.upgrade {
@@ -2513,7 +2517,7 @@ impl Lock {
     }
 
     fn show_lockfile_upgrade_message(&self, path: &Path) -> Result<()> {
-        if self.json {
+        if self.suppress_text_output() {
             return Ok(());
         }
         miseprintln!(
@@ -3040,7 +3044,7 @@ impl Lock {
         stale_versions: &BTreeMap<String, Vec<String>>,
         dry_run: bool,
     ) -> Result<()> {
-        if stale_versions.is_empty() || self.json {
+        if stale_versions.is_empty() || self.suppress_text_output() {
             return Ok(());
         }
         let total: usize = stale_versions.values().map(|v| v.len()).sum();
@@ -3188,7 +3192,7 @@ impl Lock {
         stale_tools: &BTreeSet<String>,
         dry_run: bool,
     ) -> Result<()> {
-        if stale_tools.is_empty() || self.json {
+        if stale_tools.is_empty() || self.suppress_text_output() {
             return Ok(());
         }
         let entry_word = if stale_tools.len() == 1 {
@@ -6381,5 +6385,28 @@ mod tests {
         let errors = cmd.platform_regression_errors(&lockfile, &stale_versions, &results);
 
         assert!(errors.is_empty());
+    }
+
+    #[test]
+    fn lock_respects_quiet_setting() {
+        use confique::Layer;
+
+        let mut partial = mise_settings::SettingsPartial::empty();
+        partial.quiet = Some(true);
+        Settings::add_cli_matches(partial);
+
+        let cmd = lock_cmd(&[]);
+        assert!(cmd.suppress_text_output());
+        cmd.show_lockfile_upgrade_message(Path::new("mise.lock"))
+            .unwrap();
+        cmd.show_stale_prune_message(
+            Path::new("mise.lock"),
+            &BTreeSet::from(["node".to_string()]),
+            false,
+        )
+        .unwrap();
+        dry_run::show(&[]).unwrap();
+
+        Settings::add_cli_matches(mise_settings::SettingsPartial::empty());
     }
 }

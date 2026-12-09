@@ -383,6 +383,9 @@ fn changed_fields(old: &PlatformInfo, new: &PlatformInfo) -> Vec<String> {
 }
 
 pub(super) fn show(lines: &[EntryLine]) -> eyre::Result<()> {
+    if crate::config::Settings::get().quiet {
+        return Ok(());
+    }
     let changed = lines.iter().filter(|line| line.change.changes()).count();
     if changed == 0 {
         miseprintln!("{} Dry run - already up to date:", style("→").yellow());
